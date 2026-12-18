@@ -1,0 +1,7 @@
+-r requirements.txt
+pytest==9.2.0
+ruff==0.17.8
+fakeredis==2.41.0
+PyYAML==6.0.5
+# starlette's TestClient uses httpx2 and warns if only httpx is installed.
+httpx2==2.18.1

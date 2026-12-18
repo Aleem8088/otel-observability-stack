@@ -1,0 +1,32 @@
+# Tool configuration only. Runtime dependencies are pinned in
+# services/requirements.txt, which is what the container image installs.
+[project]
+name = "otel-observability-stack"
+version = "1.0.0"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["services/tests", "tests"]
+pythonpath = ["services/src"]
+addopts = "-ra --strict-markers"
+filterwarnings = [
+    "error",
+    # Several test apps register the same observable gauges on the shared meter.
+    "ignore:.*instrument.*already.*:UserWarning",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["services/src", "services/tests", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "ASYNC", "PT"]
+ignore = [
+    "S101",  # assert is how pytest works
+]
+
+[tool.ruff.lint.per-file-ignores]
+"services/tests/**" = ["S", "ASYNC"]
+"tests/**" = ["S"]
+"scripts/**" = ["S310"]  # urllib against fixed localhost URLs
