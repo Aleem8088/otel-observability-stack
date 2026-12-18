@@ -1,0 +1,117 @@
+# RED recording rules and SLO alerts for the sample services.
+#
+# SLOs (picked for the demo, written down so the alert thresholds make sense):
+#   availability: 99% of requests return something other than 5xx (error budget 1%)
+#   latency:      p95 request duration under 500 ms
+#
+# The HTTP metrics come from the OpenTelemetry FastAPI instrumentation
+# (http.server.request.duration, in seconds). The SDK records them before
+# any sampling happens, so they count all traffic, not just the traces that
+# tail sampling kept.
+
+groups:
+  - name: shop-red-recording
+    rules:
+      # Request rate per service over the windows the burn-rate alerts use.
+      - record: job:http_server_requests:rate5m
+        expr: sum by (job) (rate(http_server_request_duration_seconds_count[5m]))
+      - record: job:http_server_requests:rate30m
+        expr: sum by (job) (rate(http_server_request_duration_seconds_count[30m]))
+      - record: job:http_server_requests:rate1h
+        expr: sum by (job) (rate(http_server_request_duration_seconds_count[1h]))
+      - record: job:http_server_requests:rate6h
+        expr: sum by (job) (rate(http_server_request_duration_seconds_count[6h]))
+
+      # Error ratio = 5xx / all. The "or ... * 0" makes the ratio 0 instead of
+      # absent when there are no errors, so dashboards show a flat line rather
+      # than "No data".
+      - record: job:http_server_error_ratio:rate5m
+        expr: |
+          (
+            sum by (job) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
+            or job:http_server_requests:rate5m * 0
+          ) / job:http_server_requests:rate5m
+      - record: job:http_server_error_ratio:rate30m
+        expr: |
+          (
+            sum by (job) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[30m]))
+            or job:http_server_requests:rate30m * 0
+          ) / job:http_server_requests:rate30m
+      - record: job:http_server_error_ratio:rate1h
+        expr: |
+          (
+            sum by (job) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[1h]))
+            or job:http_server_requests:rate1h * 0
+          ) / job:http_server_requests:rate1h
+      - record: job:http_server_error_ratio:rate6h
+        expr: |
+          (
+            sum by (job) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[6h]))
+            or job:http_server_requests:rate6h * 0
+          ) / job:http_server_requests:rate6h
+
+      - record: job:http_server_request_duration_seconds:p95_5m
+        expr: histogram_quantile(0.95, sum by (job, le) (rate(http_server_request_duration_seconds_bucket[5m])))
+
+      # Saturation: share of the orders DB connection pool in use.
+      - record: job:shop_db_pool_utilization:avg5m
+        expr: |
+          max by (job) (avg_over_time(shop_db_pool_connections{state="in_use"}[5m]))
+          / max by (job) (shop_db_pool_max)
+
+  - name: shop-slo-alerts
+    rules:
+      # Multi-window, multi-burn-rate alerts, the approach from the Google SRE
+      # workbook. The long window shows the burn is real, and the short window
+      # makes the alert resolve soon after the burn stops. The request-rate
+      # guard stops a single failed request at 3 a.m. from paging anyone.
+      - alert: ShopErrorBudgetBurnFast
+        expr: |
+          job:http_server_error_ratio:rate1h > (14.4 * 0.01)
+          and job:http_server_error_ratio:rate5m > (14.4 * 0.01)
+          and job:http_server_requests:rate5m > 0.05
+        for: 2m
+        labels:
+          severity: page
+          slo: availability
+        annotations:
+          summary: "{{ $labels.job }} is burning its 30-day error budget about 14x too fast"
+          description: "Error ratio over the last hour is {{ $value | humanizePercentage }} (SLO allows 1%). At this rate the monthly budget is gone in about 2 days."
+          runbook_url: https://github.com/Aleem8088/otel-observability-stack/blob/main/docs/runbooks/error-budget-burn.md
+
+      - alert: ShopErrorBudgetBurnSlow
+        expr: |
+          job:http_server_error_ratio:rate6h > (6 * 0.01)
+          and job:http_server_error_ratio:rate30m > (6 * 0.01)
+          and job:http_server_requests:rate30m > 0.05
+        for: 15m
+        labels:
+          severity: ticket
+          slo: availability
+        annotations:
+          summary: "{{ $labels.job }} is burning its error budget about 6x too fast"
+          description: "Error ratio over the last 6h is {{ $value | humanizePercentage }} (SLO allows 1%)."
+          runbook_url: https://github.com/Aleem8088/otel-observability-stack/blob/main/docs/runbooks/error-budget-burn.md
+
+      - alert: ShopHighLatencyP95
+        expr: |
+          job:http_server_request_duration_seconds:p95_5m > 0.5
+          and job:http_server_requests:rate5m > 0.05
+        for: 10m
+        labels:
+          severity: page
+          slo: latency
+        annotations:
+          summary: "{{ $labels.job }} p95 latency is above 500 ms"
+          description: "p95 over the last 5m is {{ $value | humanizeDuration }}."
+          runbook_url: https://github.com/Aleem8088/otel-observability-stack/blob/main/docs/runbooks/high-latency.md
+
+      - alert: ShopDbPoolSaturated
+        expr: job:shop_db_pool_utilization:avg5m > 0.8
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "{{ $labels.job }} is using more than 80% of its DB connection pool"
+          description: "Average pool utilization over 5m is {{ $value | humanizePercentage }}. Requests will start queueing for connections."
+          runbook_url: https://github.com/Aleem8088/otel-observability-stack/blob/main/docs/runbooks/db-pool-saturation.md

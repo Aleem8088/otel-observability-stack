@@ -1,0 +1,124 @@
+# OpenTelemetry Collector (contrib distribution) for the demo stack.
+#
+# Every signal goes through the same three steps:
+#   memory_limiter -> resource -> (tail_sampling, traces only) -> batch
+# The order matters. memory_limiter has to come first so it can refuse data
+# before anything else allocates for it. tail_sampling runs before batch
+# because it regroups spans by trace ID and makes its own batches.
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    # These percentages are of the container memory limit (cgroup), which
+    # docker-compose.yml sets to 512 MiB.
+    limit_percentage: 80
+    spike_limit_percentage: 20
+
+  resource:
+    attributes:
+      - key: deployment.environment.name
+        value: ${env:DEPLOYMENT_ENVIRONMENT}
+        action: upsert
+      - key: collector.pipeline
+        value: otel-observability-stack
+        action: insert
+
+  tail_sampling:
+    # Wait this long after a trace's first span before deciding. It has to
+    # cover the slowest request we still want to see as one complete trace.
+    decision_wait: 10s
+    num_traces: 50000
+    expected_new_traces_per_sec: 50
+    policies:
+      # A trace is kept if any one of these policies matches.
+      - name: keep-errors
+        type: status_code
+        status_code:
+          status_codes: [ERROR]
+      - name: keep-slow
+        type: latency
+        latency:
+          threshold_ms: 500
+      - name: baseline
+        type: probabilistic
+        probabilistic:
+          sampling_percentage: 10
+
+  batch:
+    send_batch_size: 1024
+    send_batch_max_size: 2048
+    timeout: 2s
+
+exporters:
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+    sending_queue:
+      enabled: true
+      queue_size: 2000
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 120s
+
+  prometheusremotewrite:
+    endpoint: http://prometheus:9090/api/v1/write
+    tls:
+      insecure: true
+    # Exemplars are attached to histogram buckets so Grafana can jump from a
+    # latency spike to a trace.
+    send_metadata: true
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 120s
+
+  otlphttp/loki:
+    # Loki 3 accepts OTLP natively. trace_id and span_id end up as structured
+    # metadata, and service.name becomes the service_name stream label.
+    endpoint: http://loki:3100/otlp
+    sending_queue:
+      enabled: true
+      queue_size: 2000
+    retry_on_failure:
+      enabled: true
+      max_elapsed_time: 120s
+
+service:
+  extensions: [health_check]
+  telemetry:
+    logs:
+      level: info
+      encoding: json
+    metrics:
+      level: normal
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, tail_sampling, batch]
+      exporters: [otlp/tempo]
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [prometheusremotewrite]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, resource, batch]
+      exporters: [otlphttp/loki]

@@ -1,0 +1,91 @@
+# promtool unit tests for prometheus/rules/pipeline.rules.yml
+
+rule_files:
+  - ../rules/pipeline.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: collector scrape failing fires OtelCollectorDown
+    interval: 1m
+    input_series:
+      - series: 'up{job="otel-collector", instance="otel-collector:8888"}'
+        values: "1 1 1 0 0 0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: OtelCollectorDown
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: OtelCollectorDown
+        exp_alerts:
+          - exp_labels:
+              job: otel-collector
+              instance: otel-collector:8888
+              severity: page
+            exp_annotations:
+              summary: "OpenTelemetry Collector is not being scraped"
+              description: "Prometheus cannot scrape the collector. Application metrics, traces and logs are probably not arriving either."
+              runbook_url: https://github.com/Aleem8088/otel-observability-stack/blob/main/docs/runbooks/collector-down.md
+
+  - name: collector missing entirely (scrape job removed) also fires
+    interval: 1m
+    input_series:
+      - series: 'up{job="prometheus", instance="localhost:9090"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: OtelCollectorDown
+        exp_alerts:
+          - exp_labels:
+              job: otel-collector
+              severity: page
+            exp_annotations:
+              summary: "OpenTelemetry Collector is not being scraped"
+              description: "Prometheus cannot scrape the collector. Application metrics, traces and logs are probably not arriving either."
+              runbook_url: https://github.com/Aleem8088/otel-observability-stack/blob/main/docs/runbooks/collector-down.md
+
+  - name: healthy collector does not fire
+    interval: 1m
+    input_series:
+      - series: 'up{job="otel-collector", instance="otel-collector:8888"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: OtelCollectorDown
+        exp_alerts: []
+
+  - name: sustained exporter failures fire per exporter
+    interval: 1m
+    input_series:
+      - series: 'otelcol_exporter_send_failed_spans_total{exporter="otlp/tempo", job="otel-collector"}'
+        values: "0+60x20"
+      - series: 'otelcol_exporter_send_failed_log_records_total{exporter="otlphttp/loki", job="otel-collector"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: OtelCollectorExportFailures
+        exp_alerts:
+          - exp_labels:
+              exporter: otlp/tempo
+              severity: ticket
+            exp_annotations:
+              summary: "Collector exporter otlp/tempo is failing to send data"
+              description: "1 items/s are failing to export through otlp/tempo."
+              runbook_url: https://github.com/Aleem8088/otel-observability-stack/blob/main/docs/runbooks/collector-data-loss.md
+
+  - name: memory_limiter back-pressure fires OtelCollectorRefusingData
+    interval: 1m
+    input_series:
+      - series: 'otelcol_receiver_refused_metric_points_total{receiver="otlp", transport="http", job="otel-collector"}'
+        values: "0+300x15"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: OtelCollectorRefusingData
+        exp_alerts:
+          - exp_labels:
+              receiver: otlp
+              severity: ticket
+            exp_annotations:
+              summary: "Collector receiver otlp is refusing data"
+              description: "The collector refused 5 items/s. Usually memory_limiter is applying back-pressure."
+              runbook_url: https://github.com/Aleem8088/otel-observability-stack/blob/main/docs/runbooks/collector-data-loss.md

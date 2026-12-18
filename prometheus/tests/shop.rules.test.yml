@@ -1,0 +1,170 @@
+# promtool unit tests for prometheus/rules/shop.rules.yml
+# Run with: make test-rules
+
+rule_files:
+  - ../rules/shop.rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: error ratio is 0, not absent, when there are no 5xx responses
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="orders", http_response_status_code="201"}'
+        values: "0+60x30"
+    promql_expr_test:
+      - expr: job:http_server_error_ratio:rate5m
+        eval_time: 20m
+        exp_samples:
+          - labels: 'job:http_server_error_ratio:rate5m{job="orders"}'
+            value: 0
+
+  - name: 20% errors at steady traffic trips the fast burn alert
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="orders", http_response_status_code="201"}'
+        values: "0+48x60"
+      - series: 'http_server_request_duration_seconds_count{job="orders", http_response_status_code="502"}'
+        values: "0+12x60"
+    alert_rule_test:
+      # Condition is true from the first rate() sample, but `for: 2m` holds it
+      # in pending first.
+      - eval_time: 2m
+        alertname: ShopErrorBudgetBurnFast
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ShopErrorBudgetBurnFast
+        exp_alerts:
+          - exp_labels:
+              job: orders
+              severity: page
+              slo: availability
+            exp_annotations:
+              summary: "orders is burning its 30-day error budget about 14x too fast"
+              description: "Error ratio over the last hour is 20% (SLO allows 1%). At this rate the monthly budget is gone in about 2 days."
+              runbook_url: https://github.com/Aleem8088/otel-observability-stack/blob/main/docs/runbooks/error-budget-burn.md
+
+  - name: 8% errors for hours trips only the slow burn alert
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="payments", http_response_status_code="200"}'
+        values: "0+46x420"
+      - series: 'http_server_request_duration_seconds_count{job="payments", http_response_status_code="503"}'
+        values: "0+4x420"
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: ShopErrorBudgetBurnFast
+        exp_alerts: []
+      - eval_time: 7h
+        alertname: ShopErrorBudgetBurnSlow
+        exp_alerts:
+          - exp_labels:
+              job: payments
+              severity: ticket
+              slo: availability
+            exp_annotations:
+              summary: "payments is burning its error budget about 6x too fast"
+              description: "Error ratio over the last 6h is 8% (SLO allows 1%)."
+              runbook_url: https://github.com/Aleem8088/otel-observability-stack/blob/main/docs/runbooks/error-budget-burn.md
+
+  - name: a trickle of traffic with errors does not page (request-rate guard)
+    interval: 1m
+    input_series:
+      # One request a minute, half of them failing: 50% errors, but only
+      # 0.017 req/s, below the 0.05 req/s guard.
+      - series: 'http_server_request_duration_seconds_count{job="orders", http_response_status_code="201"}'
+        values: "0 0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9 9 10 10 11 11 12 12 13 13 14 14 15"
+      - series: 'http_server_request_duration_seconds_count{job="orders", http_response_status_code="500"}'
+        values: "0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9 9 10 10 11 11 12 12 13 13 14 14 15 15"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ShopErrorBudgetBurnFast
+        exp_alerts: []
+
+  - name: p95 latency above 500 ms for 10 minutes fires
+    interval: 1m
+    input_series:
+      # Every request takes between 0.5 s and 1 s, so p95 interpolates to 0.975 s.
+      - series: 'http_server_request_duration_seconds_bucket{job="payments", le="0.25"}'
+        values: "0x30"
+      - series: 'http_server_request_duration_seconds_bucket{job="payments", le="0.5"}'
+        values: "0x30"
+      - series: 'http_server_request_duration_seconds_bucket{job="payments", le="1"}'
+        values: "0+60x30"
+      - series: 'http_server_request_duration_seconds_bucket{job="payments", le="+Inf"}'
+        values: "0+60x30"
+      - series: 'http_server_request_duration_seconds_count{job="payments", http_response_status_code="200"}'
+        values: "0+60x30"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: ShopHighLatencyP95
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: ShopHighLatencyP95
+        exp_alerts:
+          - exp_labels:
+              job: payments
+              severity: page
+              slo: latency
+            exp_annotations:
+              summary: "payments p95 latency is above 500 ms"
+              description: "p95 over the last 5m is 975ms."
+              runbook_url: https://github.com/Aleem8088/otel-observability-stack/blob/main/docs/runbooks/high-latency.md
+
+  - name: fast requests do not trip the latency alert
+    interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_bucket{job="orders", le="0.1"}'
+        values: "0+60x30"
+      - series: 'http_server_request_duration_seconds_bucket{job="orders", le="0.5"}'
+        values: "0+60x30"
+      - series: 'http_server_request_duration_seconds_bucket{job="orders", le="+Inf"}'
+        values: "0+60x30"
+      - series: 'http_server_request_duration_seconds_count{job="orders", http_response_status_code="201"}'
+        values: "0+60x30"
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ShopHighLatencyP95
+        exp_alerts: []
+
+  - name: DB pool at 90% for 5 minutes fires the saturation alert
+    interval: 1m
+    input_series:
+      - series: 'shop_db_pool_connections{job="orders", instance="orders-1", state="in_use"}'
+        values: "9x20"
+      - series: 'shop_db_pool_connections{job="orders", instance="orders-1", state="idle"}'
+        values: "1x20"
+      - series: 'shop_db_pool_max{job="orders", instance="orders-1"}'
+        values: "10x20"
+    promql_expr_test:
+      - expr: job:shop_db_pool_utilization:avg5m
+        eval_time: 10m
+        exp_samples:
+          - labels: 'job:shop_db_pool_utilization:avg5m{job="orders"}'
+            value: 0.9
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ShopDbPoolSaturated
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: ShopDbPoolSaturated
+        exp_alerts:
+          - exp_labels:
+              job: orders
+              severity: ticket
+            exp_annotations:
+              summary: "orders is using more than 80% of its DB connection pool"
+              description: "Average pool utilization over 5m is 90%. Requests will start queueing for connections."
+              runbook_url: https://github.com/Aleem8088/otel-observability-stack/blob/main/docs/runbooks/db-pool-saturation.md
+
+  - name: half-used DB pool is fine
+    interval: 1m
+    input_series:
+      - series: 'shop_db_pool_connections{job="orders", instance="orders-1", state="in_use"}'
+        values: "5x20"
+      - series: 'shop_db_pool_max{job="orders", instance="orders-1"}'
+        values: "10x20"
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: ShopDbPoolSaturated
+        exp_alerts: []

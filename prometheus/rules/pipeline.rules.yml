@@ -1,0 +1,42 @@
+# Alerts on the telemetry pipeline itself. If the collector is down or
+# dropping data, every other alert in this stack goes quiet, and quiet looks
+# exactly like healthy. These rules exist to catch that.
+
+groups:
+  - name: telemetry-pipeline
+    rules:
+      - alert: OtelCollectorDown
+        expr: up{job="otel-collector"} == 0 or absent(up{job="otel-collector"})
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: "OpenTelemetry Collector is not being scraped"
+          description: "Prometheus cannot scrape the collector. Application metrics, traces and logs are probably not arriving either."
+          runbook_url: https://github.com/Aleem8088/otel-observability-stack/blob/main/docs/runbooks/collector-down.md
+
+      - alert: OtelCollectorExportFailures
+        expr: |
+          sum by (exporter) (
+            rate({__name__=~"otelcol_exporter_send_failed_(spans|metric_points|log_records)_total"}[5m])
+          ) > 0
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Collector exporter {{ $labels.exporter }} is failing to send data"
+          description: "{{ $value | humanize }} items/s are failing to export through {{ $labels.exporter }}."
+          runbook_url: https://github.com/Aleem8088/otel-observability-stack/blob/main/docs/runbooks/collector-data-loss.md
+
+      - alert: OtelCollectorRefusingData
+        expr: |
+          sum by (receiver) (
+            rate({__name__=~"otelcol_receiver_refused_(spans|metric_points|log_records)_total"}[5m])
+          ) > 0
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: "Collector receiver {{ $labels.receiver }} is refusing data"
+          description: "The collector refused {{ $value | humanize }} items/s. Usually memory_limiter is applying back-pressure."
+          runbook_url: https://github.com/Aleem8088/otel-observability-stack/blob/main/docs/runbooks/collector-data-loss.md
