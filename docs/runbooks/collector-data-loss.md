@@ -24,7 +24,7 @@ Either way the backends are missing data, so dashboards and alerts are working f
    | `prometheusremotewrite` | `curl -s localhost:9090/-/ready` |
    | `otlphttp/loki` | `curl -s localhost:3100/ready` |
 4. For refusals, check memory. In Prometheus:
-   `otelcol_process_memory_rss_bytes` vs the 512 MiB container limit.
+   `otelcol_process_memory_rss` vs the 512 MiB container limit.
 
 ## Common causes
 

@@ -172,10 +172,10 @@ def check_prometheus() -> None:
         'http_client_request_duration_seconds_bucket{job="orders"}',
         'http_server_active_requests{job="orders"}',
         'shop_db_pool_connections{job="orders", state="in_use"}',
-        "otelcol_receiver_accepted_spans_total",
-        "otelcol_receiver_accepted_metric_points_total",
-        "otelcol_receiver_accepted_log_records_total",
-        'otelcol_exporter_sent_spans_total{exporter="otlp/tempo"}',
+        "otelcol_receiver_accepted_spans",
+        "otelcol_receiver_accepted_metric_points",
+        "otelcol_receiver_accepted_log_records",
+        'otelcol_exporter_sent_spans{exporter="otlp/tempo"}',
     ):
         eventually(f"dashboard series {series} exists", lambda series=series: prom_query(series))
 

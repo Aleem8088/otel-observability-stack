@@ -686,7 +686,7 @@
             "uid": "prometheus"
           },
           "exemplar": false,
-          "expr": "sum(rate(otelcol_receiver_accepted_spans_total[$__rate_interval]))",
+          "expr": "sum(rate(otelcol_receiver_accepted_spans[$__rate_interval]))",
           "legendFormat": "spans",
           "range": true,
           "refId": "A"
@@ -697,7 +697,7 @@
             "uid": "prometheus"
           },
           "exemplar": false,
-          "expr": "sum(rate(otelcol_receiver_accepted_metric_points_total[$__rate_interval]))",
+          "expr": "sum(rate(otelcol_receiver_accepted_metric_points[$__rate_interval]))",
           "legendFormat": "metric points",
           "range": true,
           "refId": "B"
@@ -708,7 +708,7 @@
             "uid": "prometheus"
           },
           "exemplar": false,
-          "expr": "sum(rate(otelcol_receiver_accepted_log_records_total[$__rate_interval]))",
+          "expr": "sum(rate(otelcol_receiver_accepted_log_records[$__rate_interval]))",
           "legendFormat": "log records",
           "range": true,
           "refId": "C"
@@ -764,7 +764,7 @@
             "uid": "prometheus"
           },
           "exemplar": false,
-          "expr": "sum(rate(otelcol_receiver_accepted_spans_total[$__rate_interval]))",
+          "expr": "sum(rate(otelcol_receiver_accepted_spans[$__rate_interval]))",
           "legendFormat": "received",
           "range": true,
           "refId": "A"
@@ -775,7 +775,7 @@
             "uid": "prometheus"
           },
           "exemplar": false,
-          "expr": "sum(rate(otelcol_exporter_sent_spans_total{exporter=\"otlp/tempo\"}[$__rate_interval]))",
+          "expr": "sum(rate(otelcol_exporter_sent_spans{exporter=\"otlp/tempo\"}[$__rate_interval]))",
           "legendFormat": "sent to Tempo",
           "range": true,
           "refId": "B"
@@ -831,7 +831,7 @@
             "uid": "prometheus"
           },
           "exemplar": false,
-          "expr": "sum by (exporter) (rate({__name__=~\"otelcol_exporter_send_failed_.*_total\"}[$__rate_interval]))",
+          "expr": "sum by (exporter) (rate({__name__=~\"otelcol_exporter_send_failed_.*\"}[$__rate_interval]))",
           "legendFormat": "failed: {{exporter}}",
           "range": true,
           "refId": "A"
@@ -842,7 +842,7 @@
             "uid": "prometheus"
           },
           "exemplar": false,
-          "expr": "sum by (receiver) (rate({__name__=~\"otelcol_receiver_refused_.*_total\"}[$__rate_interval]))",
+          "expr": "sum by (receiver) (rate({__name__=~\"otelcol_receiver_refused_.*\"}[$__rate_interval]))",
           "legendFormat": "refused: {{receiver}}",
           "range": true,
           "refId": "B"

@@ -57,7 +57,7 @@ tests:
   - name: sustained exporter failures fire per exporter
     interval: 1m
     input_series:
-      - series: 'otelcol_exporter_send_failed_spans_total{exporter="otlp/tempo", job="otel-collector"}'
+      - series: 'otelcol_exporter_send_failed_spans{exporter="otlp/tempo", job="otel-collector"}'
         values: "0+60x20"
       - series: 'otelcol_exporter_send_failed_log_records_total{exporter="otlphttp/loki", job="otel-collector"}'
         values: "0x20"
@@ -76,7 +76,7 @@ tests:
   - name: memory_limiter back-pressure fires OtelCollectorRefusingData
     interval: 1m
     input_series:
-      - series: 'otelcol_receiver_refused_metric_points_total{receiver="otlp", transport="http", job="otel-collector"}'
+      - series: 'otelcol_receiver_refused_metric_points{receiver="otlp", transport="http", job="otel-collector"}'
         values: "0+300x15"
     alert_rule_test:
       - eval_time: 12m

@@ -294,11 +294,9 @@ def overview() -> dict:
             timeseries(
                 "Collector accepted items / s",
                 [
-                    prom_target(f"sum(rate(otelcol_receiver_accepted_spans_total[{RI}]))", "spans", "A"),
-                    prom_target(
-                        f"sum(rate(otelcol_receiver_accepted_metric_points_total[{RI}]))", "metric points", "B"
-                    ),
-                    prom_target(f"sum(rate(otelcol_receiver_accepted_log_records_total[{RI}]))", "log records", "C"),
+                    prom_target(f"sum(rate(otelcol_receiver_accepted_spans[{RI}]))", "spans", "A"),
+                    prom_target(f"sum(rate(otelcol_receiver_accepted_metric_points[{RI}]))", "metric points", "B"),
+                    prom_target(f"sum(rate(otelcol_receiver_accepted_log_records[{RI}]))", "log records", "C"),
                 ],
                 "short",
             ),
@@ -309,9 +307,9 @@ def overview() -> dict:
             timeseries(
                 "Spans kept vs. received (tail sampling)",
                 [
-                    prom_target(f"sum(rate(otelcol_receiver_accepted_spans_total[{RI}]))", "received", "A"),
+                    prom_target(f"sum(rate(otelcol_receiver_accepted_spans[{RI}]))", "received", "A"),
                     prom_target(
-                        f'sum(rate(otelcol_exporter_sent_spans_total{{exporter="otlp/tempo"}}[{RI}]))',
+                        f'sum(rate(otelcol_exporter_sent_spans{{exporter="otlp/tempo"}}[{RI}]))',
                         "sent to Tempo",
                         "B",
                     ),
@@ -327,12 +325,12 @@ def overview() -> dict:
                 "Export failures / refusals",
                 [
                     prom_target(
-                        f'sum by (exporter) (rate({{__name__=~"otelcol_exporter_send_failed_.*_total"}}[{RI}]))',
+                        f'sum by (exporter) (rate({{__name__=~"otelcol_exporter_send_failed_.*"}}[{RI}]))',
                         "failed: {{exporter}}",
                         "A",
                     ),
                     prom_target(
-                        f'sum by (receiver) (rate({{__name__=~"otelcol_receiver_refused_.*_total"}}[{RI}]))',
+                        f'sum by (receiver) (rate({{__name__=~"otelcol_receiver_refused_.*"}}[{RI}]))',
                         "refused: {{receiver}}",
                         "B",
                     ),

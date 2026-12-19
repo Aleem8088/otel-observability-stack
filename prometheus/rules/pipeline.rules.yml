@@ -1,6 +1,10 @@
 # Alerts on the telemetry pipeline itself. If the collector is down or
 # dropping data, every other alert in this stack goes quiet, and quiet looks
 # exactly like healthy. These rules exist to catch that.
+#
+# The collector's own metrics endpoint drops the _total suffix on its
+# counters (otelcol 0.167). The regexes accept both forms, so an upgrade
+# that brings the suffix back does not silently disable these alerts.
 
 groups:
   - name: telemetry-pipeline
@@ -18,7 +22,7 @@ groups:
       - alert: OtelCollectorExportFailures
         expr: |
           sum by (exporter) (
-            rate({__name__=~"otelcol_exporter_send_failed_(spans|metric_points|log_records)_total"}[5m])
+            rate({__name__=~"otelcol_exporter_send_failed_(spans|metric_points|log_records)(_total)?"}[5m])
           ) > 0
         for: 10m
         labels:
@@ -31,7 +35,7 @@ groups:
       - alert: OtelCollectorRefusingData
         expr: |
           sum by (receiver) (
-            rate({__name__=~"otelcol_receiver_refused_(spans|metric_points|log_records)_total"}[5m])
+            rate({__name__=~"otelcol_receiver_refused_(spans|metric_points|log_records)(_total)?"}[5m])
           ) > 0
         for: 5m
         labels:
