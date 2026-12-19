@@ -166,6 +166,19 @@ def check_prometheus() -> None:
     eventually("DB pool gauge shop_db_pool_max exists", lambda: prom_query("shop_db_pool_max"))
     eventually("collector self-metrics are scraped", lambda: prom_query('up{job="otel-collector"} == 1'))
 
+    # Series the generated dashboards query, so a renamed metric shows up here
+    # rather than as an empty panel.
+    for series in (
+        'http_client_request_duration_seconds_bucket{job="orders"}',
+        'http_server_active_requests{job="orders"}',
+        'shop_db_pool_connections{job="orders", state="in_use"}',
+        "otelcol_receiver_accepted_spans_total",
+        "otelcol_receiver_accepted_metric_points_total",
+        "otelcol_receiver_accepted_log_records_total",
+        'otelcol_exporter_sent_spans_total{exporter="otlp/tempo"}',
+    ):
+        eventually(f"dashboard series {series} exists", lambda series=series: prom_query(series))
+
     def exemplars() -> list[dict]:
         now = time.time()
         status, body = get(
@@ -229,24 +242,32 @@ def check_tempo(since: float) -> str:
     return trace_id
 
 
+def loki_lines(query: str) -> list[str] | None:
+    now_ns = time.time_ns()
+    status, body = get(
+        f"{LOKI}/loki/api/v1/query_range",
+        query=query,
+        start=str(now_ns - 900 * 10**9),
+        end=str(now_ns),
+        limit="50",
+    )
+    if status != 200:
+        return None
+    return [value[1] for stream in body["data"]["result"] for value in stream["values"]]
+
+
 def check_loki(trace_id: str) -> None:
     step("Loki: logs carry the same trace_id")
-
-    def lines() -> list[str] | None:
-        now_ns = time.time_ns()
-        status, body = get(
-            f"{LOKI}/loki/api/v1/query_range",
-            query=f'{{service_name=~"orders|payments"}} | trace_id="{trace_id}"',
-            start=str(now_ns - 900 * 10**9),
-            end=str(now_ns),
-            limit="50",
-        )
-        if status != 200:
-            return None
-        return [value[1] for stream in body["data"]["result"] for value in stream["values"]]
-
-    found = eventually(f"Loki has log lines for trace {trace_id}", lines)
+    found = eventually(
+        f"Loki has log lines for trace {trace_id}",
+        lambda: loki_lines(f'{{service_name=~"orders|payments"}} | trace_id="{trace_id}"'),
+    )
     print(f"  ok   {len(found)} line(s), e.g. {found[0]!r}")
+    # The overview dashboard's log panel filters on this structured metadata.
+    eventually(
+        "error logs are filterable by severity_text",
+        lambda: loki_lines('{service_name="orders"} | severity_text="ERROR"'),
+    )
 
 
 def check_grafana() -> None:
