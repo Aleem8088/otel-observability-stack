@@ -20,8 +20,9 @@ from opentelemetry import trace
 # Attributes every LogRecord has. Anything else was passed via ``extra=``
 # and is copied into the JSON output.
 _RESERVED = frozenset(vars(logging.makeLogRecord({}))) | {"message", "asctime"}
-# Keys the OTel LoggingHandler may add to the record; we print our own.
-_SKIP = {"otelSpanID", "otelTraceID", "otelTraceSampled", "otelServiceName"}
+# Keys the OTel LoggingHandler may add to the record (we print our own), and
+# uvicorn's ANSI-colored duplicate of the message.
+_SKIP = {"otelSpanID", "otelTraceID", "otelTraceSampled", "otelServiceName", "color_message"}
 
 
 class JsonFormatter(logging.Formatter):
@@ -49,6 +50,12 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, default=str)
 
 
+def strip_color_message(record: logging.LogRecord) -> bool:
+    """Drop uvicorn's ANSI-colored copy of the message so it is not exported as a log attribute."""
+    record.__dict__.pop("color_message", None)
+    return True
+
+
 def configure_logging(
     service_name: str, level: str = "INFO", extra_handlers: list[logging.Handler] | None = None
 ) -> None:
@@ -60,6 +67,8 @@ def configure_logging(
     root.addHandler(stream)
     for handler in extra_handlers or []:
         root.addHandler(handler)
+    for handler in root.handlers:
+        handler.addFilter(strip_color_message)
     root.setLevel(level.upper())
     # Each request already gets a span and a duration metric, so uvicorn's
     # access log adds nothing.

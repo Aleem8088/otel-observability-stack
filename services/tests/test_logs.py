@@ -50,3 +50,11 @@ def test_exception_is_rendered() -> None:
         record = _record(exc_info=sys.exc_info())
     line = json.loads(JsonFormatter("orders").format(record))
     assert "RuntimeError: boom" in line["exception"]
+
+
+def test_uvicorn_color_message_is_stripped() -> None:
+    from shop.logs import strip_color_message
+
+    record = _record(color_message="\x1b[36mhello\x1b[0m")
+    assert strip_color_message(record) is True
+    assert "color_message" not in json.loads(JsonFormatter("orders").format(record))

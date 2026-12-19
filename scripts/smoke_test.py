@@ -39,6 +39,7 @@ GRAFANA = os.environ.get("GRAFANA_URL", "http://127.0.0.1:3000")
 COLLECTOR_HEALTH = os.environ.get("COLLECTOR_HEALTH_URL", "http://127.0.0.1:13133/")
 GRAFANA_AUTH = os.environ.get("GRAFANA_AUTH", "admin:admin")
 TIMEOUT_S = float(os.environ.get("SMOKE_TIMEOUT_S", "180"))
+HTTP_TIMEOUT_S = float(os.environ.get("SMOKE_HTTP_TIMEOUT_S", "30"))
 
 
 class SmokeFailure(Exception):
@@ -51,7 +52,7 @@ def http(method: str, url: str, body: Any = None, headers: dict[str, str] | None
     if data is not None:
         req.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=HTTP_TIMEOUT_S) as resp:
             raw = resp.read()
             status = resp.status
     except urllib.error.HTTPError as exc:
@@ -185,40 +186,46 @@ def check_prometheus() -> None:
     print(f"  ok   {len(rules)} rules loaded, including {sorted(expected)}")
 
 
-def check_tempo() -> str:
-    step("Tempo: error trace exists and spans both services")
+def trace_services(trace_id: str) -> set[str]:
+    status, body = get(f"{TEMPO}/api/v2/traces/{trace_id}")
+    if status != 200:
+        return set()
+    trace = body.get("trace", body)
+    return {
+        attr["value"]["stringValue"]
+        for rs in trace.get("resourceSpans", [])
+        for attr in rs.get("resource", {}).get("attributes", [])
+        if attr["key"] == "service.name"
+    }
 
-    def find_error_trace() -> str | None:
-        now = int(time.time())
+
+def check_tempo(since: float) -> str:
+    step("Tempo: error trace exists and spans both services")
+    # Structural TraceQL: an orders span with error status AND, in the same
+    # trace, a payments span. Limited to traces from this run's traffic.
+    query = '{ resource.service.name = "orders" && status = error } && { resource.service.name = "payments" }'
+
+    def find_error_trace() -> tuple[str, set[str]] | None:
         status, body = get(
             f"{TEMPO}/api/search",
-            q='{ resource.service.name = "orders" && status = error }',
-            start=str(now - 900),
-            end=str(now + 60),
+            q=query,
+            start=str(int(since) - 5),
+            end=str(int(time.time()) + 60),
             limit="20",
         )
         if status != 200:
             return None
-        traces = body.get("traces") or []
-        # Tempo strips leading zeros from trace IDs in search results; pad them back.
-        return traces[0]["traceID"].rjust(32, "0") if traces else None
+        for found in body.get("traces") or []:
+            # Tempo strips leading zeros from trace IDs in search results; pad them back.
+            trace_id = found["traceID"].rjust(32, "0")
+            # Double-check through the trace-by-ID API, which is what Grafana uses.
+            names = trace_services(trace_id)
+            if {"orders", "payments"} <= names:
+                return trace_id, names
+        return None
 
-    trace_id = eventually("Tempo search finds an orders error trace", find_error_trace)
-
-    def services_in_trace() -> set[str] | None:
-        status, body = get(f"{TEMPO}/api/v2/traces/{trace_id}")
-        if status != 200:
-            return None
-        trace = body.get("trace", body)
-        names = set()
-        for rs in trace.get("resourceSpans", []):
-            for attr in rs.get("resource", {}).get("attributes", []):
-                if attr["key"] == "service.name":
-                    names.add(attr["value"]["stringValue"])
-        return names if {"orders", "payments"} <= names else None
-
-    names = eventually(f"trace {trace_id} contains spans from orders and payments", services_in_trace)
-    print(f"  ok   services in trace: {sorted(names)}")
+    trace_id, names = eventually("Tempo has an orders error trace that also contains payments spans", find_error_trace)
+    print(f"  ok   trace {trace_id}, services: {sorted(names)}")
     return trace_id
 
 
@@ -268,12 +275,13 @@ def main() -> int:
     started = time.monotonic()
     try:
         wait_for_stack()
+        since = time.time()
         generate_traffic()
         check_prometheus()
-        trace_id = check_tempo()
+        trace_id = check_tempo(since)
         check_loki(trace_id)
         check_grafana()
-    except SmokeFailure as exc:
+    except (SmokeFailure, OSError) as exc:
         print(f"\nSMOKE TEST FAILED: {exc}", file=sys.stderr)
         return 1
     print(f"\nSMOKE TEST PASSED in {time.monotonic() - started:.0f}s")
