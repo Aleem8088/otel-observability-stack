@@ -1,13 +1,13 @@
 # One image, two services: `python -m shop orders` / `python -m shop payments`.
 
-FROM python:3.13.18-slim-trixie AS build
+FROM python:3.15.2-slim-trixie AS build
 ENV PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /opt/venv
 COPY requirements.txt /tmp/requirements.txt
 RUN /opt/venv/bin/pip install --no-compile -r /tmp/requirements.txt
 
-FROM python:3.13.18-slim-trixie AS runtime
+FROM python:3.15.2-slim-trixie AS runtime
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 COPY --from=build /opt/venv /opt/venv
