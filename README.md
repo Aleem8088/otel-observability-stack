@@ -4,6 +4,10 @@
 
 Metrics, logs and traces from two small services, all through OpenTelemetry. The three signals are linked to each other, and the whole thing starts with one command.
 
+![How otel-observability-stack works: animated data flow](docs/img/how-it-works.svg)
+
+[Read the full write-up](docs/blog.md) for a step-by-step walkthrough of the diagram. For sharing, there is a GIF version at [`docs/img/how-it-works.gif`](docs/img/how-it-works.gif).
+
 I built this from scratch to answer one practical question: when an alert fires at 3 a.m., can I go from the alert to the slow request's trace to that request's log lines in three clicks, without copy-pasting IDs between tabs? This repo is my answer, wired end to end and tested in CI on every push. The services and data are sample code I wrote for the demo. Nothing here comes from a real production system.
 
 ## What's in it
