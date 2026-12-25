@@ -79,7 +79,7 @@ services:
 
   postgres:
     <<: *hardening
-    image: postgres:18.7-alpine
+    image: postgres:19.0-alpine
     environment:
       POSTGRES_USER: shop
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-shop-local-only}
@@ -100,7 +100,7 @@ services:
 
   redis:
     <<: *hardening
-    image: redis:8.6.10-alpine
+    image: redis:8.12.2-alpine
     command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -211,7 +211,7 @@ services:
 
   grafana:
     <<: *hardening
-    image: grafana/grafana:13.4.0
+    image: grafana/grafana:13.4.1
     environment:
       GF_SECURITY_ADMIN_USER: admin
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
